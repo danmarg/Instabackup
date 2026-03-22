@@ -9,7 +9,8 @@ instapaper.REQUEST_DELAY_SECS = 0
 from pyinstapaper.instapaper import Instapaper
 
 def slugify(value):
-    return re.sub(r'[^\w\- ]', '', value)
+    return re.sub(r'[^
+w\- ]', '', value)
 
 @retry(delay=1, backoff=2, tries=3)
 def get_text(bookmark):
@@ -43,8 +44,23 @@ def main():
         out = os.path.join(args.backup, ftitle)
         if not os.path.exists(out):
             os.makedirs(out)
-        bs, dels = instapaper.get_bookmarks_with_deleted(
-                       fid, limit=500, have=index.get(str(fid), []))
+        
+        # Fetch all bookmarks with pagination
+        bs = []
+        dels = []
+        offset = 0
+        
+        while True:
+            page_bs, page_dels = instapaper.get_bookmarks_with_deleted(
+                fid, limit=500, offset=offset, have=index.get(str(fid), []))
+            
+            if not page_bs:  # No more bookmarks
+                break
+            
+            bs.extend(page_bs)
+            dels.extend(page_dels)
+            offset += 500
+        
         i = 0
         tot = len(bs)
         for b in bs:
