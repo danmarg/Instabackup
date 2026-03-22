@@ -43,8 +43,25 @@ def main():
         out = os.path.join(args.backup, ftitle)
         if not os.path.exists(out):
             os.makedirs(out)
-        bs, dels = instapaper.get_bookmarks_with_deleted(
-                       fid, limit=500, have=index.get(str(fid), []))
+        bs = []
+        dels = []
+        # instapaper.get_bookmarks_with_deleted only returns up to 500 bookmarks
+        # at once. We use the 'have' parameter to paginate, adding the bookmarks
+        # we've already seen to it.
+        have = list(index.get(str(fid), []))
+        while True:
+            @retry(delay=1, backoff=2, tries=3)
+            def fetch_bookmarks():
+                return instapaper.get_bookmarks_with_deleted(
+                        fid, limit=500, have=have)
+
+            p_bs, p_dels = fetch_bookmarks()
+            bs.extend(p_bs)
+            dels.extend(p_dels)
+            if len(p_bs) < 500:
+                break
+            have.extend([str(b.bookmark_id) for b in p_bs])
+
         i = 0
         tot = len(bs)
         for b in bs:
@@ -85,14 +102,17 @@ def main():
                     str(b.bookmark_id) + ':' + b.hash]
         # Remove deleted bookmarks.
         for key in dels:
-            if key in index:
-                print(f'\tRemoving {index[key]}')
+            str_key = str(key)
+            if str_key in index:
+                print(f'\tRemoving {index[str_key]}')
                 try:
-                    os.remove(index[key])
+                    os.remove(index[str_key])
                 except Exception as e:
                     print(f'Error removing file: {e}')
                     continue
+                index.pop(str_key)
 
-    # Save the backup index.
-    with open(INDEX_FILE, 'w') as index_file:
-        json.dump(index, index_file)
+        # Save the backup index periodically.
+        with open(INDEX_FILE + '.tmp', 'w') as index_file:
+            json.dump(index, index_file)
+        os.rename(INDEX_FILE + '.tmp', INDEX_FILE)
